@@ -17,7 +17,10 @@ final class Monitor: ObservableObject {
     @Published var binding = false
     @Published var compatible = false
     @Published var loginEnabled = SMAppService.mainApp.status == .enabled
-    @Published var followFluid = UserDefaults.standard.bool(forKey: "followFluid") {
+    @Published var loginPending = false
+    @Published var loginNotice = ""
+    @Published var followFluid = UserDefaults.standard.object(forKey: "followFluid") as? Bool
+        ?? (UserDefaults.standard.string(forKey: "testedInput") == nil) {
         didSet {
             UserDefaults.standard.set(followFluid, forKey: "followFluid")
             wasRunning = false
@@ -36,28 +39,50 @@ final class Monitor: ObservableObject {
 
     init() {
         restore()
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "followFluid") == nil {
+            defaults.set(followFluid, forKey: "followFluid")
+        }
+        let decided = defaults.object(forKey: "loginDecided") as? Bool
+            ?? (defaults.string(forKey: "testedInput") != nil)
+        loginPending = !decided && !loginEnabled
+        defaults.set(!loginPending, forKey: "loginDecided")
+        if loginPending { loginEnabled = true }
     }
 
     func setLogin(_ enabled: Bool) {
+        let pending = loginPending
+        loginPending = false
+        UserDefaults.standard.set(true, forKey: "loginDecided")
+        if pending && !enabled {
+            loginEnabled = false
+            return
+        }
         do {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
             loginEnabled = SMAppService.mainApp.status == .enabled
-            if SMAppService.mainApp.status == .requiresApproval {
-                message = "Approve Fluid Auto Mic in System Settings → Login Items."
-                SMAppService.openSystemSettingsLoginItems()
-            }
+            if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
         } catch {
-            message = "Login item: \(error.localizedDescription). Move this app to Applications and retry."
+            loginEnabled = SMAppService.mainApp.status == .enabled
+            loginNotice = "Login item: \(error.localizedDescription). Move this app to Applications and retry."
         }
     }
 
     func tick() {
         refresh()
-        loginEnabled = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        if !loginPending { loginEnabled = status == .enabled }
+        if status == .requiresApproval {
+            loginNotice = "Approve Fluid Auto Mic in System Settings → General → Login Items."
+        } else if status == .enabled {
+            loginNotice = ""
+        } else if status == .notFound && loginEnabled {
+            loginNotice = "Move Fluid Auto Mic to Applications before enabling login."
+        }
         let running = Shortcut.running
         defer { wasRunning = running }
-        if followFluid && running && !wasRunning && compatible && phase == .idle && !binding {
+        if followFluid && !loginPending && running && !wasRunning && compatible && phase == .idle && !binding {
             Task { await start(.monitoring) }
         }
     }
@@ -191,7 +216,10 @@ final class Monitor: ObservableObject {
                 self.consume(frames * count, zeros, seconds)
             }
         }
-        do { try audio.start() }
+        do {
+            try audio.start()
+            if target == .monitoring && loginPending { setLogin(true) }
+        }
         catch { stop("Cannot open microphone: \(error.localizedDescription)") }
     }
 

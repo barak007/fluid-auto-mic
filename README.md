@@ -10,13 +10,20 @@ macOS 13+ helper for FluidVoice. The graphical app tests the system input, inclu
 
 ## Mac app
 
-Unzip the release and drag **Fluid Auto Mic.app** to Applications. Quit any older helper or command-line monitor before opening it. Allow **Microphone** for the compatibility test and **Accessibility** for sending F13 under System Settings → Privacy & Security.
+Unzip the release and drag **Fluid Auto Mic.app** to Applications. Quit any older helper or command-line monitor before opening it. Double-click the app to open Settings and add a microphone icon to the menu bar. No Terminal needed. Allow **Microphone** for the compatibility test and **Accessibility** for sending F13 under System Settings → Privacy & Security.
 
 1. Choose the same input in Sound settings and FluidVoice. Click **1. Test muted** with the physical button off. All samples across all channels must be exactly zero for two seconds.
 2. Unmute, stay quiet, and click **2. Test quiet**. The app checks for enough signal to start without any continuous digital silence long enough to stop. No shortcuts are sent during tests. Only the last successful device ID is remembered. Retest after changing audio processing or gain.
 3. Select Hold or Toggle in FluidVoice. If F13 is missing, open FluidVoice's shortcut settings, click **Send F13 in 10s** in the helper, then activate **Add shortcut** in FluidVoice before the countdown ends. Allow Accessibility when requested. The helper checks the shortcut format used by FluidVoice 1.6.15.
 4. Stop any existing dictation, mute and click **Start monitoring**. Wait for Armed, then unmute to start and mute to stop. Toggle can fall out of sync (see below). A successful test cannot rule out later noise gating or dropouts.
-5. Optional: enable **Launch Fluid Auto Mic at login** and **Start monitoring when FluidVoice opens**. The latter also checks for an already running FluidVoice. Keep the window open or minimized. Manual stop lasts until the next FluidVoice launch. Closing the window stops monitoring and watching for launches. If the input changes or FluidVoice quits, monitoring stops.
+5. Close Settings. Monitoring continues in the menu bar. Click the mic icon for status, **Pause Monitoring**, **Start Monitoring**, **Settings** or **Quit**. Double-clicking the app again reopens Settings.
+
+### Startup
+
+Both options are initially checked for new setups. Uncheck either before starting if unwanted. Previous users should check their existing settings after updating.
+
+- **Launch at Mac login** registers the helper after the first successful monitoring start, not when the app is downloaded. Approve it in System Settings → General → Login Items if prompted. It does not launch FluidVoice.
+- **Start monitoring when FluidVoice opens** works while the helper is running, including when FluidVoice is already open at login. Monitoring requires a tested microphone, a supported shortcut and permissions. Pause lasts until the next FluidVoice launch; turn off this option to keep it paused. Input changes and quitting FluidVoice stop monitoring.
 
 ## Build from source
 

@@ -1,12 +1,98 @@
 import SwiftUI
+import Carbon
 
 @main
-struct FluidAutoMic: App {
-    @StateObject private var mic = Monitor()
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+@MainActor
+final class FluidAutoMic: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    private let mic = Monitor()
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var timer: Timer?
+    private lazy var window: NSWindow = {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(mic: mic)))
+        window.title = "Fluid Auto Mic"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        return window
+    }()
 
-    var body: some Scene {
-        Window("Fluid Auto Mic", id: "settings") {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = FluidAutoMic()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        update()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        }
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        if event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem {
+            showSettings()
+        }
+    }
+
+    private func update() {
+        mic.tick()
+        let listening = mic.phase == .monitoring
+        item.button?.image = NSImage(systemSymbolName: listening ? "mic.fill" : "mic.slash",
+                                     accessibilityDescription: listening ? "Monitoring" : "Monitoring off")
+        item.button?.toolTip = "Fluid Auto Mic: \(mic.message)"
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(withTitle: mic.message, action: nil, keyEquivalent: "")
+        menu.addItem(.separator())
+        let monitoring = mic.phase == .monitoring
+        if monitoring || (mic.phase == .idle && mic.compatible && !mic.binding) {
+            menu.addItem(withTitle: monitoring ? "Pause Monitoring" : "Start Monitoring",
+                         action: #selector(toggleMonitoring), keyEquivalent: "").target = self
+        }
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Fluid Auto Mic", action: #selector(NSApplication.terminate(_:)),
+                     keyEquivalent: "q").target = NSApp
+    }
+
+    @objc private func toggleMonitoring() {
+        if mic.phase == .monitoring { mic.stop("Monitoring paused.") }
+        else { Task { await mic.start(.monitoring) } }
+    }
+
+    @objc private func showSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if mic.binding || (mic.phase != .idle && mic.phase != .monitoring) {
+            mic.stop("Setup cancelled.")
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        mic.stop("Quitting.")
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var mic: Monitor
+
+    var body: some View {
+        Group {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Image(systemName: mic.phase == .monitoring ? "waveform.circle.fill" : "mic.circle.fill")
@@ -46,11 +132,16 @@ struct FluidAutoMic: App {
                 }
                 Text("Set F13 in FluidVoice and choose Hold or Toggle. Stop any dictation before starting. Don’t toggle manually while monitoring.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Toggle("Launch Fluid Auto Mic at login", isOn: Binding(
+                Divider()
+                Text("Startup").font(.headline)
+                Toggle(mic.loginPending ? "Launch at Mac login after first start" : "Launch at Mac login", isOn: Binding(
                     get: { mic.loginEnabled }, set: { mic.setLogin($0) }
                 ))
+                if !mic.loginNotice.isEmpty {
+                    Text(mic.loginNotice).font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Toggle("Start monitoring when FluidVoice opens", isOn: $mic.followFluid)
-                    .disabled(!mic.compatible && !mic.followFluid)
                 HStack {
                     Text(mic.message).fixedSize(horizontal: false, vertical: true)
                     Spacer()
@@ -63,16 +154,11 @@ struct FluidAutoMic: App {
                         }
                     }
                 }
-                Text("Audio is analyzed locally, never saved by this helper. Closing this window stops monitoring.")
+                Text("Audio stays local. Closing this window keeps the helper in the menu bar. Use the mic icon to pause or quit.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(24).frame(width: 510)
-            .onReceive(timer) { _ in mic.tick() }
-            .onDisappear { mic.stop("Stopped. Microphone released.") }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                mic.stop("Quitting.")
-            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .windowResizability(.contentSize)
     }
 }
